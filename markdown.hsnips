@@ -1,0 +1,1027 @@
+global
+// JavaScript code
+function gen_matrix(nrow, ncol) {
+	let results = "";
+	let order = 1;
+	for (var i=0; i < nrow; i++){
+		results += ' ';
+		for(var j = 0; j < ncol - 1; j++){
+			results += "$" + (order).toString() + " & ";
+			order ++;
+		}
+		results += "$" + (order).toString() + " \\\\" + "\\";
+		order ++;
+	}
+	return results;
+}
+
+function gen_matrix_transposed(nrow, ncol) {
+	let results = "";
+	for (var i = 0; i < nrow; i++){
+		results += ' ';
+        var j = 0;
+		for(; j < ncol - 1;j++){
+			results += "$" + (i + j * ncol + 1).toString() + " & ";
+		}
+		results += "$" + (i + j * ncol + 1).toString() + " \\\\" + "\\";
+	}
+	return results;
+}
+
+function tes_matrix(nrow, ncol,t) {
+	let results = "";
+	let order = 1;
+	for (var i=0; i<nrow; i++){
+		results += '	';
+		for(var j = 0;j <ncol-1;j++){
+			if (order > 1 ){
+				results += "${" +(order ).toString() + ":" + t[order-2] + "}\t & ";
+			}
+			else{
+				results += "$" +(order ).toString()  + " & ";
+			}
+			order ++;
+		}
+		results += "$"+(order).toString() +" \\\\" + "\\ ";
+		order ++;
+	}
+	return results;
+}
+
+// 输出一个表格
+function createTable(rows, cols) {
+    let ret = "";
+    let order = 1;
+    for (let i = 0; i < parseInt(rows) + 2; i++) {
+        for (let j = 0; j < parseInt(cols); j++) {
+            if (i === 1) {
+                ret += "|---";
+            } else {
+                ret += "| $" + (order).toString() + " ";
+                order++;
+            }
+        }
+        ret += "|\n"
+    }
+    return ret;
+}
+
+
+function extractNumerator(text) {
+    // ========== 配置 ==========
+    // 单字符运算符：栈空时遇到即停止
+    const singleCharOps = new Set([
+        '+', '-', '=', '<', '>', '!', '|', '%', ':', ';', ','
+    ]);
+    // 作为边界的 LaTeX 命令（关系符 + 二元运算符）
+    const boundaryCommands = new Set([
+        // 关系符
+        'geq', 'leq', 'ne', 'equiv', 'sim', 'approx', 'simeq',
+        'propto', 'll', 'gg', 'prec', 'succ', 'preceq', 'succeq',
+        'subset', 'supset', 'subseteq', 'supseteq', 'in', 'ni',
+        'sqsubseteq', 'sqsupseteq', 'doteq', 'cong', 'asymp',
+        'dashv', 'vdash', 'models', 'perp', 'mid', 'parallel',
+        // 二元运算符
+        'times', 'div', 'cdot', 'pm', 'mp', 'ast', 'star',
+        'circ', 'bullet', 'oplus', 'ominus', 'otimes', 'oslash',
+        'odot', 'dagger', 'ddagger', 'amalg', 'vee', 'wedge',
+        'setminus', 'wr', 'diamond', 'bigtriangleup',
+        'bigtriangledown', 'triangleleft', 'triangleright',
+        'lhd', 'rhd', 'unlhd', 'unrhd', 'sqcap', 'sqcup',
+        'cap', 'cup', 'uplus', 'barwedge', 'doublebarwedge'
+    ]);
+    // 括号配对表
+    const PAIR = { '(': ')', '[': ']', '{': '}' };
+
+    // ========== 辅助函数：检查 \left 或 \right 命令 ==========
+    function checkLeftRightBefore(pos) {
+        let j = pos;
+        // 跳过空格
+        while (j >= 0 && text[j] === ' ') j--;
+        // 检查 \right (长度6)
+        if (j >= 5 && text.slice(j - 5, j + 1) === '\\right') {
+            return { cmd: 'right', start: j - 5 };
+        }
+        // 检查 \left  (长度5)
+        if (j >= 4 && text.slice(j - 4, j + 1) === '\\left') {
+            return { cmd: 'left', start: j - 4 };
+        }
+        return null;
+    }
+
+    // ========== 主扫描 ==========
+    const stack = [];   // 存放普通右括号字符 (用于普通括号和 \right)
+    let i = text.length - 1;
+
+    while (i >= 0) {
+        const ch = text[i];
+
+        // $ 符号：数学模式边界，立即停止
+        if (ch === '$') return text.slice(i + 1);
+
+        // ---------- 右括号 ----------
+        if (ch === ')' || ch === ']' || ch === '}') {
+            const cmdInfo = checkLeftRightBefore(i - 1);
+            if (cmdInfo && cmdInfo.cmd === 'right') {
+                // 是 \right) 等整体，压入对应的右括号
+                stack.push(ch);
+                i = cmdInfo.start - 1;   // 跳到 \right 之前
+            } else {
+                // 普通右括号
+                stack.push(ch);
+                i--;
+            }
+            continue;
+        }
+
+        // ---------- 左括号 ----------
+        if (ch === '(' || ch === '[' || ch === '{') {
+            const cmdInfo = checkLeftRightBefore(i - 1);
+            if (cmdInfo && cmdInfo.cmd === 'left') {
+                // 是 \left( 整体 → 尝试与栈顶的右括号匹配
+                const expected = PAIR[ch];
+                if (stack.length > 0 && stack[stack.length - 1] === expected) {
+                    stack.pop();  // 匹配成功
+                }
+                // 无论匹配是否成功，都作为一个整体跳过
+                i = cmdInfo.start - 1;   // 跳到 \left 之前
+            } else {
+                // 普通左括号 → 也是尝试匹配栈顶右括号
+                const expected = PAIR[ch];
+                if (stack.length > 0 && stack[stack.length - 1] === expected) {
+                    stack.pop();
+                }
+                i--;
+            }
+            continue;
+        }
+
+        // ---------- LaTeX 命令 ----------
+        if (ch === '\\') {
+            const match = text.slice(i).match(/^\\[a-zA-Z]+/);
+            if (match) {
+                const cmdName = match[0].substring(1);
+                // \left 和 \right 本身不应该在这里出现（已被上面的括号分支处理）
+                // 但为了安全，如果它们是独立出现（如 \left.），则直接跳过
+                if (cmdName === 'left' || cmdName === 'right') {
+                    i--;
+                    continue;
+                }
+                // 如果是边界命令（关系符或二元运算符）且栈为空 → 停止
+                if (boundaryCommands.has(cmdName) && stack.length === 0) {
+                    return text.slice(i + match[0].length);
+                }
+                // 其他命令（如 \sin、\frac 等）视为普通内容，整体跳过
+                i--;
+                continue;
+            }
+            // 不是合法命令，当作普通反斜杠处理
+            i--;
+            continue;
+        }
+
+        // ---------- 单字符运算符 ----------
+        if (singleCharOps.has(ch) && stack.length === 0) {
+            return text.slice(i + 1);
+        }
+
+        // ---------- 普通字符 ----------
+        i--;
+    }
+
+    // 扫描到开头仍未停止，返回全部内容
+    return text;
+}
+endglobal
+
+
+# == 自动分数  ==
+
+#选中内容后按两下/,自动把它作为分子,再按Tab进入分母区
+snippet // "Fraction" iAm
+\\frac{${1:${VISUAL}}}{$2}$0
+endsnippet
+
+snippet `([^$]*)/` "Smart fraction" iAm
+``
+let raw = m[1];                              // 整段文本，如 "1+{...}"
+let numerator = extractNumerator(raw);       // 提取的分子，如 "{...}"
+let prefix = raw.slice(0, raw.length - numerator.length); // 前面的运算符和空格，如 "1+"
+rv = prefix + "\\frac{" + numerator + "}{${1:}}$0";
+``
+endsnippet
+
+snippet tag "tag" iAm
+\tag{$1}
+endsnippet
+# ==== Dynamic Operation ====
+
+priority 100
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)(bf|BF)` "mathbf" iAm
+\mathbf{``rv = m[1]``}
+endsnippet
+priority 100
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)(bm|BM)` "mathbm" iAm
+\bm{``rv = m[1]``}
+endsnippet
+
+snippet 0bm "0bm" iAm
+\bm{0}
+endsnippet
+snippet 1bm "1bm" iAm
+\bm{1}
+endsnippet
+
+priority 100
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)(bs)` "boldsymbol" iAm
+\boldsymbol{``rv = m[1]``}
+endsnippet
+priority 100
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)(sf)` "mathsf" iAm
+\mathsf{``rv = m[1]``}
+endsnippet
+priority 100
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)(frak)` "mathfrak" iAm
+\mathfrak{``rv = m[1]``}
+endsnippet
+priority 100
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)cal` "mathcal" iAm
+\mathcal{``rv = m[1].toUpperCase()``}$0
+endsnippet
+priority 100
+snippet `(?<!\\)\b([a-zA-Z]+)rm` "mathrm" iAm
+\mathrm{``rv = m[1]``}
+endsnippet
+priority 100
+snippet `(?<!\\)\b([a-zA-Z]+)opn` "operatorname" iAm
+\operatorname{``rv = m[1]``}
+endsnippet
+priority 100
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)bb` iAm
+\mathbb{``rv = m[1]``}$0
+endsnippet
+
+
+snippet `(\d\d+)\.\.` "0, 1, 2, ..., n" iAm
+``rv = m[1].split('').map((d) => "${1:_}" + d + "${2:, }").join('');``\cdots${3:${2:, }${1:_}n}
+endsnippet
+snippet `(\d\d+),` "0, 1, 2" iAm
+``rv = m[1].split('').map((d) => "${1:_}" + d).join("${2:, }");``
+endsnippet
+snippet bin "binom" iAm
+\binom{$1}{$2}
+endsnippet
+#常用上标
+snippet KK "^K" iAm
+^{\mathrm{K}}
+endsnippet
+snippet TT "^T" iAm
+^{\mathrm{T}}
+endsnippet
+snippet HH "^H" iAm
+^{\mathrm{H}}
+endsnippet
+snippet star "star" iAm
+^{*}
+endsnippet
+snippet ^* "star" iAm
+^{*}
+endsnippet
+
+#特殊集合
+snippet RR "R" iAm
+\mathbb{R}
+endsnippet
+snippet NN "N" iAm
+\mathbb{N}
+endsnippet
+snippet ZZ "Z" iAm
+\mathbb{Z}
+endsnippet
+snippet ZZ "Z" iAm
+\mathbb{Z}
+endsnippet
+snippet QQ "Q" iAm
+\mathbb{Q}
+endsnippet
+snippet CC "C" iAm
+\mathbb{C}
+endsnippet
+
+#双写自动正体
+snippet ii "i" iAm
+\mathrm{i}
+endsnippet
+snippet jj "j" iAm
+\mathrm{j}
+endsnippet
+snippet kk "k" iAm
+\mathrm{k}
+endsnippet
+snippet dd "d" iAm
+\mathrm{d}
+endsnippet
+
+#e指数
+snippet e^ "e^" iAm
+\mathrm{e}^{${1: }} $0
+endsnippet
+snippet ee "e^" iAm
+\mathrm{e}^{${1: }} $0
+endsnippet
+#无穷
+snippet oo "\infty" iAmm
+\infty
+endsnippet
+#省略号
+snippet ... "cdots" iAm
+\cdots
+endsnippet
+
+
+#卷积
+snippet ** "ast" iAm
+\ast 
+endsnippet
+#叉乘
+snippet x* "times" iAm
+\times 
+endsnippet
+#点乘
+snippet .* "cdot" iAm
+\cdot 
+endsnippet
+
+
+#包含于
+snippet &< "subseteq" iAm
+\subseteq 
+endsnippet
+#包含
+snippet &> "subseteq" iAm
+\supseteq 
+endsnippet
+#空集
+snippet emp "emptyset" iAm
+\varnothing
+endsnippet
+#集合
+priority 100
+snippet set "\{ \}" Aim
+\\{ ${1} \\}$0
+endsnippet
+
+
+
+#大型算符
+snippet `(?<!\\)sum` "sum" iAm
+\sum_{${1:k}=${2:1}}^{${3:n}} $0
+endsnippet
+snippet `(?<!\\)prod` "product" iAm
+\prod_{${1:k}=${2:1}}^{${3:n}} $0
+endsnippet
+#大并集
+snippet `(?<!\\)db` "bigcup" iAm
+\bigcup_{${1:k}=${2:1}}^{${3:n}} ${4:A_k}$0
+endsnippet
+#大交集
+snippet `(?<!\\)dj` "bigcap" iAm
+\bigcap_{${1:k}=${2:1}}^{${3:n}} ${4:A_k}$0
+endsnippet
+#最小值
+snippet `(?<!\\)min` "min" iAm
+\min_{${1:k}=${2:1}}^{${3:n}} ${4:A_k}$0
+endsnippet
+#最大值
+snippet `(?<!\\)max` "max" iAm
+\max_{${1:k}=${2:1}}^{${3:n}} ${4:A_k}$0
+endsnippet
+#定积分格式
+snippet dint "integral" iAm
+\int_{${1:-\infty}}^{${2:\infty}} ${3} \\mathrm{d}${4:x}$0
+endsnippet
+
+snippet `(?<!\\)(oint|iiint|iint|int)` "integrate" iAm
+\\``rv = m[1]+' '``
+endsnippet
+snippet `(?<!\\)(sin|cos|tan|arccot|cot|csc|ln|exp|det|perp|arcsin|arccos|arctan|arccot|arccsc|arcsec|ell|nabla|notin|not)` "function" iAm
+\\``rv = m[1]+' '``
+endsnippet
+
+snippet `(?<!\\)part` "偏微分" iAm
+\frac{\partial ${1:V}}{\partial ${2:x}}$0
+endsnippet
+priority 300
+snippet `(?<!\\)diff` "d/dx" iAm
+\frac{\mathrm{d}${1:y}}{\mathrm{d}${2:x}}$0
+endsnippet
+priority 400
+snippet `(?<!\\)2diff` "d/dx" iAm
+\frac{\mathrm{d}^2${1:y}}{\mathrm{d}${2:x}^2}$0
+endsnippet
+priority 400
+snippet `(?<!\\)3diff` "d/dx" iAm
+\frac{\mathrm{d}^3${1:y}}{\mathrm{d}${2:x}^3}$0
+endsnippet
+
+
+
+
+priority 100
+snippet @) "left( right)" Aim
+\left( ${1} \right) $0
+endsnippet
+priority 100
+snippet @] "left[ right]" Aim
+\left[ ${1} \right] $0
+endsnippet
+priority 100
+snippet @} "left\{ right\}" Aim
+\left\\{ ${1} \right\\} $0
+endsnippet
+snippet @( "left( right)" Aim
+\left( ${1} \right) $0
+endsnippet
+priority 100
+snippet @[ "left[ right]" Aim
+\left[ ${1} \right] $0
+endsnippet
+priority 100
+snippet @{ "left\{ right\}" Aim
+\left\\{ ${1} \right\\} $0
+endsnippet
+priority 100
+snippet || "\left\Vert \right\Vert" Aim
+\left\Vert ${1} \right\Vert $0
+endsnippet
+priority 100
+snippet abs "absolute value" iAm
+\left\vert ${1} \right\vert $0
+endsnippet
+priority 100
+snippet @\ "left. right|" Aim
+\left. ${1} \right|_{${2}}$0
+endsnippet
+snippet +[ "ceil" iAm
+\left\lceil {$1} \right\rceil $0
+endsnippet
+snippet -[ "floor" iAm
+\left\lfloor {$1} \right\rfloor$0
+endsnippet
+
+
+
+# == Matrix ==
+
+# ==== Static Matrix ====
+
+snippet pmat "pmat" wm
+\begin{pmatrix} 
+    ${1: } 
+\end{pmatrix} $0
+endsnippet
+
+snippet bmat "pmat" wm
+\begin{bmatrix} 
+    $1 
+\end{bmatrix} $0
+endsnippet
+
+snippet vecC "column vector" iAm
+\begin{bmatrix} ${1:x}_1 \\\\ ${1:x}_2 \\\\ \vdots \\\\ ${1:x}_${2:n} \end{bmatrix}
+endsnippet
+
+snippet vecR "row vector" iAm
+\begin{bmatrix} ${1:x}_1, ${1:x}_2, \cdots, ${1:x}_${2:n} \end{bmatrix}$0
+endsnippet
+
+priority 300
+snippet omis "omission" iAm
+\\begin{bmatrix}${1:1}&${2:1}&\\cdots&${4:1}\\\\${5:1}&${6:1}&\\cdots&${8:1}\\\\\\vdots&\\vdots&\\ddots&\\vdots\\\\${13:1}&${14:1}&\\cdots&${16:1}\\end{bmatrix}
+endsnippet
+
+priority 300
+snippet submat "omission" iAm
+\\begin{bmatrix}
+    ${1:a}_{11} & ${1:a}_{12} & \\cdots & ${1:a}_{1n} \\\\
+    ${1:a}_{21} & ${1:a}_{22} & \\cdots & ${1:a}_{2n} \\\\
+    \\vdots & \\vdots & \\ddots & \\vdots \\\\
+    ${1:a}_{n1} & ${1:a}_{n2} & \\cdots & ${1:a}_{nn}
+\\end{bmatrix}
+endsnippet
+
+priority 300
+snippet subplusmat "omission" iAm
+\\begin{bmatrix}
+    ${1:a}_{11}+${2:b}_{11} & ${1:a}_{12}+${2:b}_{12} & \\cdots & ${1:a}_{1n}+${2:b}_{1n} \\\\
+    ${1:a}_{21}+${2:b}_{21} & ${1:a}_{22}+${2:b}_{22} & \\cdots & ${1:a}_{2n}+${2:b}_{2n} \\\\
+    \\vdots & \\vdots & \\ddots & \\vdots \\\\
+    ${1:a}_{n1}+${2:b}_{n1} & ${1:a}_{n2}+${2:b}_{n2} & \\cdots & ${1:a}_{nn}+${2:b}_{nn}
+\\end{bmatrix}
+endsnippet
+
+snippet jacobi "jacobi" iAm
+\\begin{bmatrix}\\frac{\\partial ${1:f}_1}{\\partial ${2:x}_1}&\\frac{\\partial ${1:f}_1}{\\partial ${2:x}_2}&\\cdots&\\frac{\\partial ${1:f}_1}{\\partial ${2:x}_${3:n}}\\\\\\frac{\\partial ${1:f}_2}{\\partial ${2:x}_1}&\\frac{\\partial ${1:f}_2}{\\partial ${2:x}_2}&\\cdots&\\frac{\\partial ${1:f}_2}{\\partial ${2:x}_${3:n}}\\\\\\vdots&\\vdots&\\ddots&\\vdots\\\\\\frac{\\partial ${1:f}_${3:m}}{\\partial ${2:x}_1}&\\frac{\\partial ${1:f}_${3:m}}{\\partial ${2:x}_2}&\\cdots&\\frac{\\partial ${1:f}_${3:m}}{\\partial ${2:x}_${3:n}}\\end{bmatrix}
+endsnippet
+
+# ==== Dynamic Matrix ====
+
+priority 300
+snippet `(b|p|v)mata([1-9])` "bmatrix" iiAm
+\\begin{``rv = m[1]``matrix}``
+	let len = m[2];
+	let results = "";
+	for (var i=0; i<len; i++){
+		results += "$1 &".repeat(len-1) + " $1 \\\\\\\\";
+	}
+	rv = results;
+``\\end{``rv = m[1]``matrix}$0
+endsnippet
+
+priority 300
+snippet `(b|p|v)mat([1-9])` "bmatrix" iiAm
+\\begin{``rv = m[1]``matrix}``
+	rv = gen_matrix(m[2],m[2]);
+``\\end{``rv = m[1]``matrix}$0
+endsnippet
+
+priority 2000
+snippet `(b|p|v)matr([1-9]{1})` "bmatrix" iiAm
+\\begin{``rv = m[1]``matrix}``
+	rv = gen_matrix_transposed(m[2],m[2]);
+``\\end{``rv = m[1]``matrix}$0
+endsnippet
+
+priority 300
+snippet `vec([1-9])` "col vector" iiAm
+\\begin{bmatrix}``
+    rv = gen_matrix(m[1], 1);
+``\\end{bmatrix}$0
+endsnippet
+
+priority 300
+snippet `vecr([1-9])` "row vector" iiAm
+\\begin{bmatrix}``
+    rv = gen_matrix(1, m[1]);
+``\\end{bmatrix}$0
+endsnippet
+
+
+# == General ==
+
+snippet \box "Box" 
+``rv = '┌' + '─'.repeat(t[0].length + 2) + '┐'``
+│ $1 │
+``rv = '└' + '─'.repeat(t[0].length + 2) + '┘'``
+endsnippet
+
+
+priority 300
+snippet `table(\d)(\d)` "create table with rows and columns" wA
+``
+rv = createTable(m[1], m[2]);
+``
+endsnippet
+
+
+
+
+#随机变量
+snippet P( "P()" iAm
+\operatorname{P} \left( {${1: }} \right) $0
+endsnippet
+snippet E( "E()" iAm
+\operatorname{E} \left( {${1: }} \right) $0
+endsnippet
+snippet D( "D()" iAm
+\operatorname{D} \left( {${1: }} \right) $0
+endsnippet
+snippet Cov( "Cov()" iAm
+\operatorname{Cov} \left( {${1: }} \right) $0
+endsnippet
+
+#正负
+snippet +- "pm" iAm
+\pm 
+endsnippet
+snippet -+ "mp" iAm
+\mp 
+endsnippet
+#大于等于,小于等于
+snippet >= "greater than" iAm
+\geqslant 
+endsnippet
+snippet <= "less than" iAm
+\leqslant 
+endsnippet
+#不等于
+snippet != "no equals" iAm
+\neq 
+endsnippet
+#恒等于
+snippet == " constan equals" iAm
+\equiv 
+endsnippet
+snippet ~~ " Amppro equals" iAm
+\approx 
+endsnippet
+snippet ~= " Amppro equals2" iAm
+\cong
+endsnippet
+snippet >> ">>" iAm
+\gg
+endsnippet
+snippet << "<<" iAm
+\ll
+endsnippet
+
+
+#存在任意
+snippet EE "exist" iAm
+\exists 
+endsnippet
+snippet AA "forall" iAm
+\forall 
+endsnippet
+
+#因为所以
+snippet `(?<!\\)bec` "because" iAm
+\because 
+endsnippet
+snippet `(?<!\\)so` "therefore" iAm
+\therefore 
+endsnippet
+
+
+
+
+
+
+
+
+
+#缩写希腊字母
+snippet `(?<!\\)Alp` "Alpha" iAm
+\Alpha 
+endsnippet
+snippet `(?<!\\)alp` "alpha" iAm
+\alpha 
+endsnippet
+
+snippet `(?<!\\)Bet` "Beta" iAm
+\Beta 
+endsnippet
+snippet `(?<!\\)bet` "beta" iAm
+\beta 
+endsnippet
+
+snippet `(?<!\\)Gam` "Gamma" iAm
+\Gamma 
+endsnippet
+snippet `(?<!\\)gam` "gamma" iAm
+\gamma 
+endsnippet
+
+snippet `(?<!\\)Del` "Delta" iAm
+\Delta 
+endsnippet
+snippet `(?<!\\)del` "delta" iAm
+\delta 
+endsnippet
+
+snippet `(?<!\\)Eps` "Epsilon" iAm
+\Epsilon 
+endsnippet
+snippet `(?<!\\)eps` "epsilon" iAm
+\epsilon 
+endsnippet
+
+snippet `(?<!\\)Zet` "Zeta" iAm
+\Zeta 
+endsnippet
+snippet `(?<!\\)zet` "zeta" iAm
+\zeta 
+endsnippet
+
+snippet `(?<!\\)Eta` "Eta" iAm
+\Eta 
+endsnippet
+snippet `(?<!\\)eta` "eta" iAm
+\eta 
+endsnippet
+
+snippet `(?<!\\)The` "Theta" iAm
+\Theta 
+endsnippet
+snippet `(?<!\\)the` "theta" iAm
+\theta 
+endsnippet
+
+snippet `(?<!\\)Iot` "Iota" iAm
+\Iota 
+endsnippet
+snippet `(?<!\\)iot` "iota" iAm
+\iota 
+endsnippet
+
+snippet `(?<!\\)Kap` "Kappa" iAm
+\Kappa 
+endsnippet
+snippet `(?<!\\)kap` "kappa" iAm
+\kappa 
+endsnippet
+
+snippet `(?<!\\)Lam` "Lambda" iAm
+\Lambda 
+endsnippet
+snippet `(?<!\\)lam` "lambda" iAm
+\lambda 
+endsnippet
+
+snippet `(?<!\\)Mu` "Mu" iAm
+\Mu 
+endsnippet
+snippet `(?<!\\)mu` "mu" iAm
+\mu 
+endsnippet
+
+snippet `(?<!\\)Nu` "Nu" iAm
+\Nu 
+endsnippet
+snippet `(?<!\\)nu` "nu" iAm
+\nu 
+endsnippet
+
+snippet `(?<!\\)Xi` "Xi" iAm
+\Xi 
+endsnippet
+snippet `(?<!\\)xi` "xi" iAm
+\xi 
+endsnippet
+
+snippet `(?<!\\)Omi` "Omicron" iAm
+\Omicron 
+endsnippet
+snippet `(?<!\\)omi` "omicron" iAm
+\omicron 
+endsnippet
+
+snippet `(?<!\\)Pi` "Pi" iAm
+\Pi 
+endsnippet
+snippet `(?<!\\)pi` "pi" iAm
+\pi 
+endsnippet
+
+snippet `(?<!\\)Rho` "Rho" iAm
+\Rho 
+endsnippet
+snippet `(?<!\\)rho` "rho" iAm
+\rho 
+endsnippet
+
+snippet `(?<!\\)Sig` "Sigma" iAm
+\Sigma 
+endsnippet
+snippet `(?<!\\)sig` "sigma" iAm
+\sigma 
+endsnippet
+
+snippet `(?<!\\)Tau` "Tau" iAm
+\Tau 
+endsnippet
+snippet `(?<!\\)tau` "tau" iAm
+\tau 
+endsnippet
+
+snippet `(?<!\\)Ups` "Upsilon" iAm
+\Upsilon 
+endsnippet
+snippet `(?<!\\)ups` "upsilon" iAm
+\upsilon 
+endsnippet
+
+snippet `(?<!\\)Phi` "Phi" iAm
+\Phi 
+endsnippet
+snippet `(?<!\\)phi` "phi" iAm
+\phi 
+endsnippet
+
+snippet `(?<!\\)Chi` "Chi" iAm
+\Chi 
+endsnippet
+snippet `(?<!\\)chi` "chi" iAm
+\chi 
+endsnippet
+
+snippet `(?<!\\)Psi` "Psi" iAm
+\Psi 
+endsnippet
+snippet `(?<!\\)psi` "psi" iAm
+\psi 
+endsnippet
+
+snippet `(?<!\\)Ome` "Omega" iAm
+\Omega 
+endsnippet
+snippet `(?<!\\)ome` "omega" iAm
+\omega 
+endsnippet
+#变体
+priority 1
+snippet `(?<!\\)vGam` "varGamma" iAm
+\varGamma 
+endsnippet
+priority 1
+snippet `(?<!\\)vDel` "varDelta" iAm
+\varDelta 
+endsnippet
+priority 1
+snippet `(?<!\\)veps` "varepsilon" iAm
+\varepsilon 
+endsnippet
+priority 1
+snippet `(?<!\\)vThe` "varTheta" iAm
+\varTheta 
+endsnippet
+priority 1
+snippet `(?<!\\)vthe` "vartheta" iAm
+\vartheta 
+endsnippet
+priority 1
+snippet `(?<!\\)vkap` "varkappa" iAm
+\varkappa 
+endsnippet
+priority 1
+snippet `(?<!\\)vLam` "varLambda" iAm
+\varLambda 
+endsnippet
+priority 1
+snippet `(?<!\\)vXi` "varXi" iAm
+\varXi 
+endsnippet
+priority 1
+snippet `(?<!\\)vPi` "varPi" iAm
+\varPi 
+endsnippet
+priority 1
+snippet `(?<!\\)vpi` "varpi" iAm
+\varpi 
+endsnippet
+priority 1
+snippet `(?<!\\)vrho` "varrho" iAm
+\varrho 
+endsnippet
+priority 1
+snippet `(?<!\\)vSig` "varSigma" iAm
+\varSigma 
+endsnippet
+priority 1
+snippet `(?<!\\)vsig` "varsigma" iAm
+\varsigma 
+endsnippet
+priority 1
+snippet `(?<!\\)vUps` "varUpsilon" iAm
+\varUpsilon 
+endsnippet
+priority 1
+snippet `(?<!\\)vPhi` "varPhi" iAm
+\varPhi 
+endsnippet
+priority 1
+snippet `(?<!\\)vphi` "varphi" iAm
+\varphi 
+endsnippet
+priority 1
+snippet `(?<!\\)vPsi` "varPsi" iAm
+\varPsi 
+endsnippet
+priority 1
+snippet `(?<!\\)vOme` "varOmega" iAm
+\varOmega 
+endsnippet
+
+
+
+
+# == Hat Operation ==
+
+# ==== Auto Capture Hat Operation ====
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)(hbar|BAR)` "Bar" iAm
+\overline{``rv = m[1] + m[2] + m[3]``}
+endsnippet
+
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)(htd|TD)` "tilde" iAm
+\tilde{``rv = m[1]``}
+endsnippet
+
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)bar` "bar" iAm
+\bar{``rv = m[1]``}
+endsnippet
+
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)(hat|HAT)` "hat" iAm
+\hat{``rv = m[1]``}
+endsnippet
+
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)(hvec)` "Vector postfix" iAm
+\vec{``rv = m[1]``}
+endsnippet
+
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)(rta)` "Vector postfix" iAm
+\overrightarrow{``rv = m[1]``}
+endsnippet
+
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)(dot)` "dot" iAm
+\dot{``rv = m[1]``}
+endsnippet
+
+priority 1000
+snippet `(\\?[a-zA-Z]\w*({?\w*})?)(hdd)` "ddot" iAm
+\ddot{``rv = m[1]``}
+endsnippet
+
+# ===== Static Hat Operation ====
+
+snippet hbar "bar" iAm
+\overline{$1}$0
+endsnippet
+
+snippet hat "hat" iAm
+\hat{$1}$0
+endsnippet
+
+snippet hsq "\sqrt{}" iAm
+\sqrt{${1}}$0
+endsnippet
+
+# == Superscript Operation ==
+
+snippet invs "inverse" iAm
+^{-1}
+endsnippet
+
+snippet deg "degree" iAm
+^{\circ}
+endsnippet
+
+priority 10000
+snippet TR "inverse" iAm
+^{\mathsf{T}}
+endsnippet
+
+snippet CL "complement" iAm
+^{c}
+endsnippet
+
+snippet R+ "R0+" iAm
+R_0^+
+endsnippet
+
+snippet pow "power" iAm
+^{${1:2}}$0
+endsnippet
+
+snippet tp "to the ... power" iAm
+^{${1:2}}$0
+endsnippet
+
+snippet sr "square" iAm
+^{2}$0
+endsnippet
+
+# == Subscript Operation ==
+
+snippet __ "subscript" iAm
+_{${1}}$0
+endsnippet
+
+snippet ^^ "upscript" iAm
+^{${1}}$0
+endsnippet
+
+
+
+snippet `(})(\d)\2` "auto subscript" iAm
+`` rv = m[1] + "_" + m[2]``
+endsnippet
+
+snippet `([A-Za-z])(\d)` "auto subscript" iAm
+`` rv = m[1] + "_" + m[2]``
+endsnippet
+
+priority 100
+snippet `([A-Za-z])_(\d{2})` "auto subscript" iAm
+`` rv = m[1] + "_{" + m[2] + "}$0" ``
+endsnippet
+
+priority 100
+snippet `([A-Za-z])S(\d)` "auto subscript" iAm
+`` rv = m[1] + "_{" + m[2] + "$1}$2"``
+endsnippet
+
+
+
+snippet `\b(?<!\\)([A-Za-z}])S([a-z])\2` "auto subscript 2" iAm
+`` rv = m[1] + "_{" + m[2].substring(0, 1) + "$1}$2"``
+endsnippet
